@@ -1,0 +1,117 @@
+name: Release
+
+# Ein Tag wie `v0.1.0` baut die Universal-DMG (Apple Silicon + Intel), hängt sie an ein GitHub-Release
+# und aktualisiert den Homebrew-Cask in oberbichler/homebrew-tap.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (macOS universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Snapr ${{ github.ref_name }}
+          releaseBody: See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details.
+          releaseDraft: false
+          prerelease: false
+          args: --target universal-apple-darwin
+
+  cask:
+    name: Update Homebrew cask
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write and push the cask
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN not set, skipping the cask update"
+            exit 0
+          fi
+          version="${TAG#v}"
+          dmg="Snapr_${version}_universal.dmg"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$dmg"
+          sha=$(sha256sum "$dmg" | cut -d' ' -f1)
+
+          # Token ohne Zeilenumbruch, nicht in der URL
+          TAP_TOKEN=$(printf '%s' "$TAP_TOKEN" | tr -d '[:space:]')
+          auth=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 -w0)
+          git -c http.extraHeader="AUTHORIZATION: basic ${auth}" \
+            clone https://github.com/oberbichler/homebrew-tap.git tap
+          cd tap
+          git config http.extraHeader "AUTHORIZATION: basic ${auth}"
+          if [ ! -f Casks/snapr.rb ]; then
+            cat > Casks/snapr.rb <<'CASK'
+          cask "snapr" do
+            version "0.0.0"
+            sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+
+            url "https://github.com/oberbichler/snapr/releases/download/v#{version}/Snapr_#{version}_universal.dmg"
+            name "Snapr"
+            desc "Take and annotate screenshots"
+            homepage "https://github.com/oberbichler/snapr"
+
+            livecheck do
+              url :url
+              strategy :github_latest
+            end
+
+            depends_on macos: ">= :ventura"
+
+            app "Snapr.app"
+
+            # Snapr is signed ad hoc, not notarized: without this Gatekeeper refuses the first start.
+            postflight_steps do
+              run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Snapr.app"]
+            end
+
+            uninstall quit: "xyz.oberbichler.snapr"
+
+            zap trash: [
+              "~/Library/Application Support/xyz.oberbichler.snapr",
+              "~/Library/Caches/xyz.oberbichler.snapr",
+              "~/Library/Saved Application State/xyz.oberbichler.snapr.savedState",
+              "~/Library/WebKit/xyz.oberbichler.snapr",
+            ]
+          end
+          CASK
+          fi
+          sed -i -E \
+            -e "s/^  version \".*\"/  version \"${version}\"/" \
+            -e "s/^  sha256 \".*\"/  sha256 \"${sha}\"/" \
+            Casks/snapr.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/snapr.rb
+          git diff --cached --quiet && exit 0
+          git commit -m "snapr ${version}"
+          for attempt in 1 2 3; do
+            git push && exit 0
+            sleep $((attempt * 5))
+            git pull --rebase
+          done
+          exit 1

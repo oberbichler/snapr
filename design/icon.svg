@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF6A9E"/>
+      <stop offset=".5" stop-color="#E6286E"/>
+      <stop offset="1" stop-color="#7A3CF2"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".28" cy=".18" r=".85">
+      <stop offset="0" stop-color="#fff" stop-opacity=".38"/>
+      <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".45"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".12"/>
+    </linearGradient>
+    <filter id="tile" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".28"/>
+    </filter>
+    <filter id="lift" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#3b0630" flood-opacity=".38"/>
+    </filter>
+  </defs>
+
+  <!-- Kachel -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)" filter="url(#tile)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#edge)" stroke-width="3"/>
+
+  <!-- Sucher-Ecken: "Screenshot" -->
+  <g fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" filter="url(#lift)">
+    <path d="M250 392V326a76 76 0 0 1 76-76h66"/>
+    <path d="M632 250h66a76 76 0 0 1 76 76v66"/>
+    <path d="M774 632v66a76 76 0 0 1-76 76h-66"/>
+    <path d="M392 774h-66a76 76 0 0 1-76-76v-66"/>
+  </g>
+
+  <!-- Spitz zulaufender Pfeil: das Markenzeichen -->
+  <path transform="translate(512 512) scale(.84) translate(-507 -520)" filter="url(#lift)" fill="#fff" stroke="#fff" stroke-width="14" stroke-linejoin="round"
+        d="M336 706 L604 466 L636 498 L692 334 L528 390 L560 422 L322 692 Z"/>
+</svg>

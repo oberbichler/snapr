@@ -1,0 +1,28 @@
+{
+  "name": "snapr",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Screenshots aufnehmen und annotieren",
+  "author": "Thomas Oberbichler <thomas.oberbichler@gmail.com>",
+  "license": "ISC",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "bundle": "esbuild ui/editor.ts ui/overlay.ts --bundle --format=esm --target=es2022 --outdir=src/dist --sourcemap",
+    "build": "npm run typecheck && npm run bundle",
+    "watch": "npm run bundle -- --watch",
+    "test": "node --test ui/*.test.ts",
+    "check": "npm run typecheck && npm test && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+    "tauri": "tauri",
+    "release": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snapr</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="editor">
+  <!-- Icon-Sprite: einheitliche Linien-Icons, 24er Raster, 1.75 Strich -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-shoot" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19 18 6"/><path d="M9 5.5h9.5V15"/></symbol>
+      <symbol id="i-rect" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/></symbol>
+      <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z"/><path d="m14.5 6.5 3 3"/></symbol>
+      <symbol id="i-marker" viewBox="0 0 24 24"><path d="M4 6h16M4 18h9"/><rect x="3" y="10" width="18" height="4" rx="2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-highlight" viewBox="0 0 24 24"><path d="m9 11-5 5v3h6l3-3"/><path d="m21 11.5-4.3 4.3a2 2 0 0 1-2.8 0l-4.7-4.7a2 2 0 0 1 0-2.8L13.5 4"/></symbol>
+      <symbol id="i-blur" viewBox="0 0 24 24"><rect x="4" y="4" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"/><rect x="9.75" y="4" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none" opacity=".45"/><rect x="15.5" y="4" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"/><rect x="4" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none" opacity=".45"/><rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"/><rect x="15.5" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none" opacity=".45"/><rect x="4" y="15.5" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"/><rect x="9.75" y="15.5" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none" opacity=".45"/><rect x="15.5" y="15.5" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-callout" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 10.5v3M10.5 12h3"/></symbol>
+      <symbol id="i-lens" viewBox="0 0 24 24"><circle cx="6.5" cy="17.5" r="2.5" stroke-dasharray="2 2"/><path d="m8.5 15.5 3-3"/><circle cx="15.5" cy="8.5" r="5"/><path d="M15.5 6.5v4M13.5 8.5h4"/></symbol>
+      <symbol id="i-frame" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7.5" width="10" height="8" rx="1.5"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 16v2.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V16"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 5.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></symbol>
+      <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M12 3.5a7 7 0 0 1 4.95 11.95L12 20.5l-4.95-5.05A7 7 0 0 1 12 3.5z"/><path d="M11 8.2h1.5v5.3"/></symbol>
+      <symbol id="i-spot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke-dasharray="2.5 2.5"/><rect x="7.5" y="8.5" width="9" height="7" rx="1.5" fill="currentColor" fill-opacity=".25"/></symbol>
+      <symbol id="i-arrow-taper" viewBox="0 0 24 24"><path d="M4.5 19.5 14 10l-1.6-2.2 7.1-3.3-3.3 7.1L14 10" fill="currentColor"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    </defs>
+  </svg>
+
+  <header id="toolbar" data-tauri-drag-region>
+    <button id="shoot" class="btn btn-accent-soft" data-i18n-tip="shootTip" data-key="⌘N">
+      <svg class="ico"><use href="#i-shoot"/></svg><span data-i18n="shoot"></span>
+    </button>
+    <div class="spacer" data-tauri-drag-region></div>
+    <div class="menu-wrap">
+      <button id="bg" class="btn" data-i18n-tip="bg" data-key="G">
+        <span id="bg-preview" class="bg-chip"></span><span id="bg-name"></span>
+        <svg class="ico ico-sm"><use href="#i-chevron"/></svg>
+      </button>
+      <div id="bg-menu" class="menu" hidden></div>
+    </div>
+    <button id="prefs" class="btn btn-icon" data-i18n-tip="settings" data-key="⌘,"><svg class="ico"><use href="#i-gear"/></svg></button>
+    <button id="save" class="btn btn-icon" data-i18n-tip="save" data-key="⌘S"><svg class="ico"><use href="#i-save"/></svg></button>
+    <button id="copy" class="btn btn-primary" data-i18n-tip="copyTip" data-key="⌘C">
+      <svg class="ico"><use href="#i-copy"/></svg><span data-i18n="copy"></span>
+    </button>
+  </header>
+
+  <div id="main">
+    <!-- Senkrechte Werkzeugpalette: braucht keine Fensterbreite -->
+    <aside id="palette">
+    <div class="group tools vertical" role="toolbar">
+        <button data-tool="arrow"     data-i18n-tip="arrow" data-key="A"><svg class="ico"><use href="#i-arrow"/></svg></button>
+        <button data-tool="rect"      data-i18n-tip="rect" data-key="R"><svg class="ico"><use href="#i-rect"/></svg></button>
+        <button data-tool="text"      data-i18n-tip="text" data-key="T"><svg class="ico"><use href="#i-text"/></svg></button>
+        <button data-tool="pen"       data-i18n-tip="pen" data-key="P"><svg class="ico"><use href="#i-pen"/></svg></button>
+        <button data-tool="marker"    data-i18n-tip="marker" data-key="E"><svg class="ico"><use href="#i-marker"/></svg></button>
+        <button data-tool="highlight" data-i18n-tip="highlight" data-key="H"><svg class="ico"><use href="#i-highlight"/></svg></button>
+        <button data-tool="pixel"     data-i18n-tip="pixel" data-key="X"><svg class="ico"><use href="#i-blur"/></svg></button>
+        <button data-tool="magnifier" data-i18n-tip="magnifier" data-key="C"><svg class="ico"><use href="#i-callout"/></svg></button>
+        <button data-tool="stamp"     data-i18n-tip="stamp" data-key="S"><svg class="ico"><use href="#i-stamp"/></svg></button>
+        <button data-tool="spotlight" data-i18n-tip="spotlight" data-key="F"><svg class="ico"><use href="#i-spot"/></svg></button>
+        <button data-tool="lens"   data-i18n-tip="lens" data-key="L"><svg class="ico"><use href="#i-lens"/></svg></button>
+      </div>
+
+      <div class="group colors vertical" id="colors"></div>
+    </aside>
+
+
+    <div id="view">
+      <!-- Kontext-Optionen des aktiven Werkzeugs, schwebend über der Arbeitsfläche -->
+      <div id="context" hidden>
+        <div class="group kinds" id="stamp-kinds" hidden></div>
+        <div class="group kinds" id="arrow-styles" hidden>
+          <button data-arrow="clean" data-i18n-tip="arrowClean"><svg class="ico"><use href="#i-arrow"/></svg></button>
+          <button data-arrow="taper" data-i18n-tip="arrowTaper"><svg class="ico"><use href="#i-arrow-taper"/></svg></button>
+        </div>
+        <div class="group size" id="width-wrap" hidden>
+          <span id="size-label"></span>
+          <input id="width" type="range" min="4" max="80">
+          <span id="size-value"></span>
+        </div>
+      </div>
+    <canvas id="under"></canvas>
+    <img id="base" alt="">
+    <canvas id="stage"></canvas>
+    <div id="empty">
+      <div class="empty-card">
+        <div class="empty-icon"><svg class="ico"><use href="#i-shoot"/></svg></div>
+        <h1 data-i18n="emptyTitle"></h1>
+        <p data-i18n="emptySub"></p>
+        <button id="empty-shoot" class="btn btn-primary btn-lg" data-i18n="shootTip"></button>
+        <div class="kbds"><span><kbd>⌘</kbd><kbd>N</kbd> <span data-i18n="here"></span></span><span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>2</kbd> <span data-i18n="anywhere"></span></span></div>
+      </div>
+    </div>
+    <div id="toast"><svg class="ico"><use href="#i-check"/></svg><span id="toast-text"></span></div>
+  </div>
+  </div>
+  <div id="tip"></div>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2 data-i18n="settings"></h2>
+      <div class="row">
+        <span class="label" data-i18n="saveFolder"></span>
+        <div class="field">
+          <span id="folder-path" class="path"></span>
+          <button type="button" id="folder-choose" class="btn"><svg class="ico"><use href="#i-folder"/></svg><span data-i18n="chooseFolder"></span></button>
+          <button type="button" id="folder-clear" class="btn" data-i18n="askEveryTime"></button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="label" data-i18n="format"></span>
+        <div class="seg" id="format">
+          <button type="button" data-format="png">PNG</button>
+          <button type="button" data-format="jpeg">JPEG</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="label" data-i18n="retina"></span>
+        <label class="switch"><input type="checkbox" id="downscale" role="switch"><span class="track"></span><span data-i18n="downscale"></span></label>
+      </div>
+      <div class="tpl">
+        <div class="tpl-head"><span data-i18n="filename"></span><button type="button" id="tpl-reset" class="link" data-i18n="reset"></button></div>
+        <input id="template" type="text" spellcheck="false" autocomplete="off">
+        <div class="example"><span data-i18n="example"></span> <b id="tpl-example"></b></div>
+        <div class="tokens" id="tokens"></div>
+      </div>
+      <div class="actions"><button class="btn btn-primary" value="ok" data-i18n="done" autofocus></button></div>
+    </form>
+  </dialog>
+  <script type="module" src="dist/editor.js"></script>
+</body>
+</html>
