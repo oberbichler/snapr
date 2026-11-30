@@ -15,6 +15,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-ISC-blue" alt="License: ISC"></a>
 </p>
 
+<p align="center">
+  <img src="design/screenshot.png" width="860" alt="Snapr editor with annotations">
+</p>
+
 ---
 
 Press **⌘⇧2**, drag a region, mark it up, hit **⌘C** – and paste it into Slack, Jira or your docs.

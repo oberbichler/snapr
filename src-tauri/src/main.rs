@@ -326,6 +326,10 @@ fn percent_decode(s: &str) -> String {
 /// Sprache der Oberfläche (zweistelliger Code).
 #[tauri::command]
 fn lang() -> &'static str {
+    // `SNAPR_LANG=en` erzwingt eine Sprache (z. B. für Screenshots)
+    if let Ok(forced) = std::env::var("SNAPR_LANG") {
+        return i18n::pick_lang(&[forced]);
+    }
     i18n::pick_lang(&platform::preferred_languages())
 }
 
@@ -368,6 +372,19 @@ fn selftest_write(request: Request<'_>) -> Result<(), String> {
     }
     let path = request.headers().get("path").and_then(|v| v.to_str().ok()).map(percent_decode).ok_or("kein Pfad")?;
     std::fs::write(&path, raw_body(&request)?).map_err(|e| e.to_string())
+}
+
+/// Demo für den README-Screenshot (nur mit `SNAPR_DEMO`): leere Fläche in den Editor laden,
+/// das Frontend malt eine Beispiel-Oberfläche und Markierungen hinein.
+fn start_demo(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let image = RgbaImage::from_pixel(1600, 1000, image::Rgba([245, 246, 248, 255]));
+        app.state::<AppState>().lock().crop = Some(Crop { image, icc: None });
+        let _ = app.emit_to("editor", "edit", (1600u32, 1000u32, 2.0f64));
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let _ = app.emit_to("editor", "demo", ());
+    });
 }
 
 /// Selbsttest: Editor auf Mindestgröße bringen (prüft, ob die Werkzeugleiste passt).
@@ -474,6 +491,8 @@ fn main() {
             }
             if let Some(dir) = selftest {
                 start_selftest(app.handle().clone(), dir);
+            } else if std::env::var_os("SNAPR_DEMO").is_some() {
+                start_demo(app.handle().clone());
             }
             Ok(())
         })

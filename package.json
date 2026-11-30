@@ -1,7 +1,7 @@
 {
   "name": "snapr",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Screenshots aufnehmen und annotieren",
   "author": "Thomas Oberbichler <thomas.oberbichler@gmail.com>",
   "license": "ISC",
