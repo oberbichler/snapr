@@ -20,9 +20,23 @@ export interface ArrowShape {
   type: 'arrow'; x1: number; y1: number; x2: number; y2: number; cx?: number; cy?: number;
   color: string; style?: ArrowStyle; width?: number;
 }
-export interface BoxShape { type: 'rect' | 'highlight' | 'pixel' | 'spotlight'; x: number; y: number; w: number; h: number; color: string }
-export interface StrokeShape { type: 'pen' | 'marker'; pts: Pt[]; color: string; width: number }
-export interface TextShape { type: 'text'; x: number; y: number; text: string; color: string; size: number }
+/** Darstellungsvarianten: `outline` = weiße Kontur (Skitch), `blur` = weichzeichnen statt verpixeln. */
+export type BoxStyle = 'clean' | 'outline' | 'pixelate' | 'blur';
+export interface BoxShape { type: 'rect' | 'highlight' | 'pixel' | 'spotlight'; x: number; y: number; w: number; h: number; color: string; style?: BoxStyle }
+export interface StrokeShape { type: 'pen' | 'marker'; pts: Pt[]; color: string; width: number; style?: 'clean' | 'outline' }
+export type TextStyle = 'clean' | 'outline';
+/** Text. `clean`: weicher weißer Schein (CleanShot). `outline`: harte weiße Kontur mit Schatten (Skitch). */
+export type TextAlign = 'left' | 'center' | 'right';
+export type TextVAlign = 'top' | 'middle' | 'bottom';
+/**
+ * Text. Mit `align` ist (x, y) der Anker: horizontal linke Kante, Mitte oder rechte Kante (`align`),
+ * vertikal Ober-, Mittel- oder Unterkante (`valign`, Standard Mitte).
+ * Ohne `align` (ältere Formen) ist (x, y) die linke obere Ecke.
+ */
+export interface TextShape {
+  type: 'text'; x: number; y: number; text: string; color: string; size: number;
+  style?: TextStyle; align?: TextAlign; valign?: TextVAlign;
+}
 /** Call-Out im Napkin-Stil: Vergrößerung direkt über der Stelle; Kreis (rx = ry) oder Pille. */
 export interface MagnifierShape { type: 'magnifier'; x: number; y: number; rx: number; ry: number; zoom: number }
 /** Lupe mit abgesetzter Quelle: Quelle (sx, sy, r) wird in der Linse (lx, ly, R) gezeigt. */
@@ -64,6 +78,19 @@ function stadium(c: CanvasRenderingContext2D, x: number, y: number, rx: number, 
   c.beginPath();
   c.roundRect(x - rx, y - ry, 2 * rx, 2 * ry, Math.min(rx, ry));
 }
+/** Lage eines Textblocks: linke obere Ecke, Größe und Zeilen samt Breite. */
+export function textBox(s: TextShape): Rect & { lines: Array<{ text: string; w: number }> } {
+  measure.font = textFont(s);
+  const lines = s.text.split('\n').map((text) => ({ text, w: measure.measureText(text).width }));
+  const w = Math.max(0, ...lines.map((l) => l.w));
+  const h = lines.length * s.size * 1.2;
+  if (!s.align) return { x: s.x, y: s.y, w, h, lines };
+  const x = s.align === 'center' ? s.x - w / 2 : s.align === 'right' ? s.x - w : s.x;
+  const v = s.valign ?? 'middle';
+  const y = v === 'top' ? s.y : v === 'bottom' ? s.y - h : s.y - h / 2;
+  return { x, y, w, h, lines };
+}
+
 export const textFont = (s: TextShape): string =>
   `700 ${s.size}px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif`;
 
@@ -100,10 +127,8 @@ export function shapeBounds(s: Shape): Rect {
       return grow({ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }, s.width);
     }
     case 'text': {
-      measure.font = textFont(s);
-      const lines = s.text.split('\n');
-      const w = Math.max(...lines.map((l) => measure.measureText(l).width));
-      return grow({ x: s.x, y: s.y, w, h: lines.length * s.size * 1.2 }, 6);
+      const b = textBox(s);
+      return grow({ x: b.x, y: b.y, w: b.w, h: b.h }, 6);
     }
     case 'lens':
       return grow(union(
@@ -300,17 +325,34 @@ export function applyHandle(s: Shape, o: Shape, id: HandleId, p: Pt): void {
 // ---------- Zeichnen ----------
 
 /**
+ * Zeichnet einen Ausschnitt des Screenshots (Quelle in physischen Pixeln) in ein Ziel – auch wenn die Quelle
+ * über den Bildrand ragt. `drawImage` würde den Ausschnitt dann beschneiden und den Rest auf das ganze Ziel
+ * strecken (Verzerrung am Rand); hier wird die Quelle aufs Bild begrenzt und das Ziel im gleichen Verhältnis.
+ */
+export function drawShotRegion(
+  c: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number,
+): void {
+  const { shot } = env;
+  if (sw <= 0 || sh <= 0) return;
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy);
+  const x1 = Math.min(shot.width, sx + sw), y1 = Math.min(shot.height, sy + sh);
+  if (x1 <= x0 || y1 <= y0) return; // ganz außerhalb des Bildes
+  const kx = dw / sw, ky = dh / sh;
+  c.drawImage(shot, x0, y0, x1 - x0, y1 - y0, dx + (x0 - sx) * kx, dy + (y0 - sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky);
+}
+
+/**
  * Verkleinert den Bereich `r` des Screenshots auf je einen Pixel pro `block` Punkte.
  * Stufenweises Halbieren mittelt sauber; ein einzelner großer Schritt würde Pixel nur herauspicken.
  */
 function pixelate(r: Rect, block: number): HTMLCanvasElement {
-  const { shot, S } = env;
+  const { S } = env;
   const tw = Math.max(1, Math.round(r.w / block)), th = Math.max(1, Math.round(r.h / block));
   let w = Math.max(1, Math.round(r.w * S)), h = Math.max(1, Math.round(r.h * S));
   tmp.width = w; tmp.height = h;
   const g = tmp.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
-  g.drawImage(shot, r.x * S, r.y * S, r.w * S, r.h * S, 0, 0, w, h);
+  drawShotRegion(g, r.x * S, r.y * S, r.w * S, r.h * S, 0, 0, w, h);
   while (w / 2 >= tw && h / 2 >= th) {
     const nw = Math.max(tw, Math.floor(w / 2)), nh = Math.max(th, Math.floor(h / 2));
     g.drawImage(tmp, 0, 0, w, h, 0, 0, nw, nh);
@@ -547,7 +589,7 @@ export function drawSpotlights(c: CanvasRenderingContext2D, area: Rect, shapes: 
 }
 
 export function drawShape(c: CanvasRenderingContext2D, s: Shape): void {
-  const { shot, S } = env;
+  const { S } = env;
   c.save();
   switch (s.type) {
     case 'stamp':
@@ -559,17 +601,29 @@ export function drawShape(c: CanvasRenderingContext2D, s: Shape): void {
       drawArrow(c, s);
       break;
     case 'rect': {
-      // gleichmäßige Linie, abgerundet, weicher Schatten (CleanShot-Stil)
       roundRect(c, norm(s), 6);
       c.lineJoin = 'round';
+      if (s.style === 'outline') {
+        // Skitch-Stil: weiße Kontur mit Schatten unter der farbigen Linie
+        c.save(); shadow(c); c.strokeStyle = '#fff'; c.lineWidth = 9; c.stroke(); c.restore();
+        c.strokeStyle = s.color; c.lineWidth = 5; c.stroke();
+        break;
+      }
+      // gleichmäßige Linie, abgerundet, weicher Schatten (CleanShot-Stil)
       c.strokeStyle = s.color; c.lineWidth = 5;
       c.save(); shadow(c, 6, 2, 0.28); c.stroke(); c.restore();
       c.stroke();
       break;
     }
     case 'pen':
-      // wie Tinte: weiche Linie mit leichtem Schatten
       strokePath(c, s.pts);
+      if (s.style === 'outline') {
+        // Skitch-Stil: weißer Saum mit Schatten, lesbar auf jedem Untergrund
+        c.save(); shadow(c, 4, 1, 0.3); c.strokeStyle = '#fff'; c.lineWidth = s.width + 4; c.stroke(); c.restore();
+        c.strokeStyle = s.color; c.lineWidth = s.width; c.stroke();
+        break;
+      }
+      // wie Tinte: weiche Linie mit leichtem Schatten
       c.strokeStyle = s.color; c.lineWidth = s.width;
       c.save(); shadow(c, 4, 1.5, 0.25); c.stroke(); c.restore();
       c.stroke();
@@ -588,7 +642,7 @@ export function drawShape(c: CanvasRenderingContext2D, s: Shape): void {
       c.save();
       stadium(c, s.x, s.y, rx, ry); c.clip();
       c.fillStyle = '#fff'; c.fill();
-      c.drawImage(shot, (s.x - qx) * S, (s.y - qy) * S, 2 * qx * S, 2 * qy * S, s.x - rx, s.y - ry, 2 * rx, 2 * ry);
+      drawShotRegion(c, (s.x - qx) * S, (s.y - qy) * S, 2 * qx * S, 2 * qy * S, s.x - rx, s.y - ry, 2 * rx, 2 * ry);
       stadium(c, s.x, s.y, rx, ry); // Innenkante
       c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = 2; c.stroke();
       c.restore();
@@ -613,28 +667,51 @@ export function drawShape(c: CanvasRenderingContext2D, s: Shape): void {
     case 'pixel': {
       const r = norm(s);
       if (r.w < 2 || r.h < 2) break;
-      const small = pixelate(r, 9);
-      c.imageSmoothingEnabled = false;
-      c.drawImage(small, 0, 0, small.width, small.height, r.x, r.y, r.w, r.h);
+      if (s.style === 'blur') {
+        // Weichzeichnen: stark verkleinern und weich wieder hochskalieren
+        const small = pixelate(r, 14);
+        c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip();
+        c.imageSmoothingEnabled = true;
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(small, 0, 0, small.width, small.height, r.x, r.y, r.w, r.h);
+      } else {
+        const small = pixelate(r, 9);
+        c.imageSmoothingEnabled = false;
+        c.drawImage(small, 0, 0, small.width, small.height, r.x, r.y, r.w, r.h);
+      }
       break;
     }
-    case 'text':
+    case 'text': {
+      const box = textBox(s);
       c.font = textFont(s);
       c.textBaseline = 'top';
+      c.textAlign = 'left';
       c.lineJoin = 'round';
-      s.text.split('\n').forEach((line, i) => {
-        const y = s.y + i * s.size * 1.2;
+      box.lines.forEach(({ text: line, w: lw }, i) => {
+        const y = box.y + i * s.size * 1.2;
+        // jede Zeile für sich ausrichten
+        const x = s.align === 'center' ? box.x + (box.w - lw) / 2 : s.align === 'right' ? box.x + box.w - lw : box.x;
+        if (s.style === 'outline') {
+          // Skitch-Stil: Schatten aus einer weißen Füllung (strokeText + Schatten erzeugt in WebKit graue Klötze),
+          // dann harte weiße Kontur und der farbige Text
+          c.save(); shadow(c, 5, 1.5, 0.4); c.fillStyle = '#fff'; c.fillText(line, x, y); c.restore();
+          c.strokeStyle = '#fff'; c.lineWidth = Math.max(4, s.size * 0.24); c.strokeText(line, x, y);
+          c.fillStyle = s.color;
+          c.fillText(line, x, y);
+          return;
+        }
         // weicher weißer Schein (CleanShot-Stil): zwei Durchgänge mit hellem "Schatten", dann der Text
         c.save();
         c.shadowColor = 'rgba(255,255,255,.95)';
         c.shadowBlur = Math.max(4, s.size * 0.28) * env.SH;
         c.fillStyle = 'rgba(255,255,255,.9)';
-        c.fillText(line, s.x, y);
-        c.fillText(line, s.x, y);
+        c.fillText(line, x, y);
+        c.fillText(line, x, y);
         c.restore();
-        c.save(); shadow(c, 3, 1, 0.18); c.fillStyle = s.color; c.fillText(line, s.x, y); c.restore();
+        c.save(); shadow(c, 3, 1, 0.18); c.fillStyle = s.color; c.fillText(line, x, y); c.restore();
       });
       break;
+    }
     case 'lens': {
       const R = s.R;
       const away = Math.hypot(s.lx - s.sx, s.ly - s.sy);
@@ -658,7 +735,7 @@ export function drawShape(c: CanvasRenderingContext2D, s: Shape): void {
       c.restore();
       c.save();
       c.beginPath(); c.arc(s.lx, s.ly, R, 0, Math.PI * 2); c.clip();
-      c.drawImage(shot, (s.sx - s.r) * S, (s.sy - s.r) * S, 2 * s.r * S, 2 * s.r * S, s.lx - R, s.ly - R, 2 * R, 2 * R);
+      drawShotRegion(c, (s.sx - s.r) * S, (s.sy - s.r) * S, 2 * s.r * S, 2 * s.r * S, s.lx - R, s.ly - R, 2 * R, 2 * R);
       c.restore();
       c.beginPath(); c.arc(s.lx, s.ly, R, 0, Math.PI * 2);
       c.strokeStyle = '#fff'; c.lineWidth = 5; c.stroke();

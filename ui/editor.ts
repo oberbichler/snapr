@@ -7,12 +7,13 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { TOKENS, expandTemplate, tokenValue } from './filename.ts';
+import { demoShapes, paintDemoUI } from './demo.ts';
+import { TOKENS, type Token, expandTemplate, tokenValue } from './filename.ts';
 import { currentLang, i18nReady, t, type I18nKey } from './i18n.ts';
 import {
   type Background, type Handle, type HandleId, type LensShape, type Pt, type Rect, type Shape, type TextShape, type Tool,
-  BLURS, GRADIENTS, PLAIN_COLORS, STAMP_KINDS, type StampKind, type ArrowStyle, applyHandle, backgroundCss, blurredThumb, drawAll, simplify, stampColor, env, grow, handlesOf, hit, isRectish, moveShape, norm, paintBackground,
-  roundRect, shadow, shapeBounds, sourceVisible, union,
+  BLURS, GRADIENTS, PLAIN_COLORS, STAMP_KINDS, type StampKind, type TextAlign, type TextVAlign, applyHandle, backgroundCss, blurredThumb, drawAll, simplify, stampColor, env, grow, handlesOf, hit, isRectish, moveShape, norm, paintBackground,
+  roundRect, shadow, shapeBounds, sourceVisible, textBox, union,
 } from './shapes.ts';
 
 const log = (msg: string) => void invoke('log', { msg });
@@ -75,7 +76,7 @@ const MAX_UNDO = 100;
 interface TextInput { el: HTMLTextAreaElement; shape: TextShape; existing: boolean; fit: () => void }
 type Drag =
   | { kind: 'create'; start: Pt; shape: Shape; moved: boolean }
-  | { kind: 'move'; start: Pt; shape: Shape; orig: Shape; moved: boolean }
+  | { kind: 'move'; start: Pt; shape: Shape; orig: Shape; moved: boolean; editOnClick?: boolean }
   | { kind: 'handle'; id: HandleId; start: Pt; shape: Shape; orig: Shape; moved: boolean }
   | { kind: 'move-source'; start: Pt; shape: LensShape; orig: LensShape; moved: boolean };
 
@@ -98,13 +99,67 @@ const state: State = {
   sel: null, shapes: [], undo: [], tool: 'arrow', color: COLORS[0], bg: 'none', pad: 48,
   selected: null, drag: null, textInput: null,
 };
+// ---------- Werkzeug-Vorgaben (pro Werkzeug gemerkt, auch über Neustarts) ----------
 let markerWidth = 22;
 let penWidth = 4;
 let stampSize = 16;
-let arrowStyle: ArrowStyle = 'clean';
 let arrowWidth = 6;
 let stampKind: StampKind = 'number';
 let textSize = 28;
+let textAlign: TextAlign = 'center';
+let textVAlign: TextVAlign = 'middle';
+/** Vergrößerung von Call-Out und Lupe (1,25–4). */
+let magnifierZoom = 1.75;
+let lensZoom = 2;
+
+/** Werkzeuge mit zwei Darstellungen; erster Eintrag = Standard. */
+const STYLES = {
+  arrow: ['clean', 'taper'],
+  text: ['clean', 'outline'],
+  rect: ['clean', 'outline'],
+  pen: ['clean', 'outline'],
+  pixel: ['pixelate', 'blur'],
+} as const;
+type StyledTool = keyof typeof STYLES;
+type StyleOf<T extends StyledTool> = (typeof STYLES)[T][number];
+const isStyled = (t: string): t is StyledTool => t in STYLES;
+const toolStyles: { [T in StyledTool]: StyleOf<T> } = { arrow: 'clean', text: 'clean', rect: 'clean', pen: 'clean', pixel: 'pixelate' };
+
+const PREFS_KEY = 'snapr.tool-prefs.v1';
+interface ToolPrefs {
+  markerWidth: number; penWidth: number; stampSize: number; stampKind: StampKind;
+  arrowWidth: number; textSize: number; textAlign: TextAlign; textVAlign: TextVAlign; magnifierZoom: number; lensZoom: number; styles: Partial<Record<StyledTool, string>>;
+}
+/** Lädt die gemerkten Vorgaben; fehlend/kaputt/ohne Speicher → Standardwerte. */
+function loadPrefs(): void {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<ToolPrefs>;
+    const num = (v: unknown, min: number, max: number, def: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def;
+    markerWidth = num(p.markerWidth, 4, 80, markerWidth);
+    penWidth = num(p.penWidth, 1, 24, penWidth);
+    stampSize = num(p.stampSize, 10, 48, stampSize);
+    arrowWidth = num(p.arrowWidth, 2, 20, arrowWidth);
+    textSize = num(p.textSize, 10, 160, textSize);
+    magnifierZoom = num(p.magnifierZoom, 1.25, 4, magnifierZoom);
+    lensZoom = num(p.lensZoom, 1.25, 4, lensZoom);
+    for (const tool of Object.keys(STYLES) as StyledTool[]) {
+      const v = p.styles?.[tool];
+      if (v && (STYLES[tool] as readonly string[]).includes(v)) (toolStyles as Record<StyledTool, string>)[tool] = v;
+    }
+    if (p.textAlign === 'left' || p.textAlign === 'center' || p.textAlign === 'right') textAlign = p.textAlign;
+    if (p.textVAlign === 'top' || p.textVAlign === 'middle' || p.textVAlign === 'bottom') textVAlign = p.textVAlign;
+    if (typeof p.stampKind === 'string' && (STAMP_KINDS as readonly string[]).includes(p.stampKind)) stampKind = p.stampKind;
+  } catch { /* privater Modus o. ä.: Standardwerte */ }
+}
+/** Im Selbsttest werden Vorgaben weder gelesen noch gespeichert (echte Einstellungen bleiben unberührt). */
+let prefsFrozen = false;
+function savePrefs(): void {
+  if (prefsFrozen) return;
+  const p: ToolPrefs = { markerWidth, penWidth, stampSize, stampKind, arrowWidth, textSize, textAlign, textVAlign, magnifierZoom, lensZoom, styles: { ...toolStyles } };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* nicht kritisch */ }
+}
+loadPrefs();
 let imageUrl: string | null = null;
 const view = { z: 1, ox: 0, oy: 0, dpr: 2 };
 
@@ -363,7 +418,7 @@ async function updateSettings(patch: Partial<Settings>): Promise<void> {
 
 function openSettings(): void {
   commitText();
-  // Platzhalter mit aktuellem Beispielwert (statt übersetzter Beschreibung)
+  // Platzhalter mit aktuellem Beispielwert; Erklärung als Tooltip beim Überfahren
   const now = new Date();
   $('tokens').replaceChildren(...TOKENS.map((tok) => {
     const b = document.createElement('button');
@@ -377,6 +432,50 @@ function openSettings(): void {
   syncSettings();
   if (!settingsDlg.open) settingsDlg.showModal();
 }
+
+/** Schlüssel der Beschreibung eines Platzhalters (Kleinbuchstaben mit `_`, damit `y`/`Y` verschieden sind). */
+const tokenKey = (tok: Token): I18nKey => `tok${tok}${tok === tok.toLowerCase() ? '_' : ''}` as I18nKey;
+
+// Tooltip der Platzhalter: liegt im Dialog (oberste Ebene), formatiert mit Code, Bedeutung, Beispiel, Hinweis
+const tokenTip = $('token-tip');
+let tokenTipTimer = 0;
+$('tokens').addEventListener('mouseover', (e) => {
+  const b = (e.target as Element).closest<HTMLButtonElement>('[data-token]');
+  clearTimeout(tokenTipTimer);
+  if (!b) return;
+  const tok = b.dataset.token as Token;
+  tokenTipTimer = window.setTimeout(() => {
+    const head = document.createElement('div');
+    head.className = 'tt-head';
+    const code = document.createElement('code');
+    code.textContent = `%${tok}`;
+    const name = document.createElement('strong');
+    name.textContent = t(tokenKey(tok));
+    head.append(code, name);
+    const ex = document.createElement('div');
+    ex.className = 'tt-example';
+    const exLabel = document.createElement('span');
+    exLabel.textContent = `${t('example')} `;
+    const exValue = document.createElement('b');
+    exValue.textContent = tokenValue(tok, new Date(), currentLang());
+    ex.append(exLabel, exValue);
+    const hint = document.createElement('div');
+    hint.className = 'tt-hint';
+    hint.textContent = t('clickToInsert');
+    tokenTip.replaceChildren(head, ex, hint);
+    const form = settingsDlg.querySelector('form')!.getBoundingClientRect();
+    const r = b.getBoundingClientRect();
+    tokenTip.hidden = false;
+    const left = Math.min(form.width - tokenTip.offsetWidth - 12, Math.max(12, r.left - form.left));
+    tokenTip.style.left = `${left}px`;
+    tokenTip.style.top = `${r.top - form.top - tokenTip.offsetHeight - 8}px`;
+    tokenTip.classList.add('show');
+  }, 250);
+});
+$('tokens').addEventListener('mouseleave', () => {
+  clearTimeout(tokenTipTimer);
+  tokenTip.classList.remove('show');
+});
 
 settingsDlg.addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLButtonElement>('button');
@@ -421,15 +520,23 @@ function openTextInput(p: Pt, existing?: TextShape): void {
   el.className = 'text-input';
   el.rows = 1;
   el.spellcheck = false;
-  const s: TextShape = existing ?? { type: 'text', x: p.x, y: p.y, text: '', color: state.color, size: textSize };
-  const sp = toScreen(s);
+  const s: TextShape = existing ?? { type: 'text', x: p.x, y: p.y, text: '', color: state.color, size: textSize, style: toolStyles.text, align: textAlign, valign: textVAlign };
+  el.classList.toggle('outline', s.style === 'outline');
   el.value = s.text;
-  Object.assign(el.style, { left: `${sp.x}px`, top: `${sp.y}px`, fontSize: `${s.size * view.z}px`, color: s.color });
+  Object.assign(el.style, { fontSize: `${s.size * view.z}px`, color: s.color });
+  /** Größe an den Inhalt anpassen und am Anker ausrichten (wächst je nach Ausrichtung in alle Richtungen). */
   const fit = () => {
+    el.style.textAlign = s.align ?? 'left';
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
     el.style.width = 'auto';
-    el.style.width = `${Math.max(40, el.scrollWidth + 8)}px`;
+    const w = Math.max(24, el.scrollWidth + 4);
+    el.style.width = `${w}px`;
+    const sp = toScreen(s), h = el.offsetHeight;
+    const left = s.align === 'center' ? sp.x - w / 2 : s.align === 'right' ? sp.x - w : sp.x;
+    el.style.left = `${left}px`;
+    const v = s.valign ?? 'middle';
+    el.style.top = `${!s.align || v === 'top' ? sp.y : v === 'bottom' ? sp.y - h : sp.y - h / 2}px`;
   };
   el.addEventListener('input', fit);
   el.addEventListener('keydown', (e) => {
@@ -479,18 +586,18 @@ const topmost = <S extends Shape>(pred: (s: Shape) => s is S): S | undefined => 
 function newShape(tool: Tool, p: Pt): Shape {
   const c = state.color;
   switch (tool) {
-    case 'arrow': return { type: 'arrow', x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: c, style: arrowStyle, width: arrowWidth };
-    case 'pen': return { type: 'pen', pts: [p], color: c, width: penWidth };
+    case 'arrow': return { type: 'arrow', x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: c, style: toolStyles.arrow, width: arrowWidth };
+    case 'pen': return { type: 'pen', pts: [p], color: c, width: penWidth, style: toolStyles.pen };
     case 'marker': return { type: 'marker', pts: [p], color: '#000000', width: markerWidth };
-    case 'magnifier': return { type: 'magnifier', x: p.x, y: p.y, rx: 70, ry: 70, zoom: 1.75 };
-    case 'lens': return { type: 'lens', sx: p.x, sy: p.y, lx: p.x, ly: p.y, r: 40, R: 80 };
-    case 'text': return { type: 'text', x: p.x, y: p.y, text: '', color: c, size: textSize };
+    case 'magnifier': return { type: 'magnifier', x: p.x, y: p.y, rx: 70, ry: 70, zoom: magnifierZoom };
+    case 'lens': return { type: 'lens', sx: p.x, sy: p.y, lx: p.x, ly: p.y, r: 80 / lensZoom, R: 80 };
+    case 'text': return { type: 'text', x: p.x, y: p.y, text: '', color: c, size: textSize, style: toolStyles.text, align: textAlign, valign: textVAlign };
     case 'stamp':
       return { type: 'stamp', x: p.x, y: p.y, tx: p.x, ty: p.y, kind: stampKind, n: nextStepNumber(), color: stampColor(stampKind, c), size: stampSize };
     case 'rect':
     case 'spotlight':
     case 'highlight':
-    case 'pixel': return { type: tool, x: p.x, y: p.y, w: 0, h: 0, color: c };
+    case 'pixel': return { type: tool, x: p.x, y: p.y, w: 0, h: 0, color: c , ...(tool === 'rect' ? { style: toolStyles.rect } : tool === 'pixel' ? { style: toolStyles.pixel } : {}) };
   }
 }
 
@@ -525,13 +632,12 @@ stage.addEventListener('mousedown', (e) => {
   // vorhandene Form anfassen
   const target = topmost((s): s is Shape => hit(p, s, view.z));
   if (target) {
-    if (state.tool === 'text' && target.type === 'text' && target === state.selected) {
-      openTextInput(p, target);
-      return;
-    }
+    // Klick auf einen schon ausgewählten Text bearbeitet ihn – aber erst beim Loslassen ohne Bewegung,
+    // damit man ihn auch ziehen kann
+    const editOnClick = state.tool === 'text' && target.type === 'text' && target === state.selected;
     snapshot();
     state.selected = target;
-    state.drag = { kind: 'move', start: p, shape: target, orig: structuredClone(target), moved: false };
+    state.drag = { kind: 'move', start: p, shape: target, orig: structuredClone(target), moved: false, editOnClick };
     render();
     return;
   }
@@ -580,7 +686,7 @@ function resizeNew(s: Shape, p: Pt, dx: number, dy: number): void {
       if (Math.hypot(p.x - last.x, p.y - last.y) * view.z >= 1.5) s.pts.push(p);
       break;
     }
-    case 'lens': s.R = Math.max(30, Math.hypot(dx, dy)); s.r = s.R / 2; break;
+    case 'lens': s.R = Math.max(30, Math.hypot(dx, dy)); s.r = s.R / lensZoom; break;
     case 'magnifier': {
       // vom Mittelpunkt aus: diagonal → Kreis, waagerecht/senkrecht → Pille
       let rx = Math.max(30, Math.abs(dx)), ry = Math.max(30, Math.abs(dy));
@@ -618,6 +724,10 @@ window.addEventListener('mouseup', () => {
     }
   } else if (!d.moved) {
     state.undo.pop(); // nur angeklickt, nichts verändert
+    if (d.kind === 'move' && d.editOnClick && d.shape.type === 'text') {
+      openTextInput(d.start, d.shape);
+      return;
+    }
   }
   if (d.kind === 'handle' && isRectish(d.shape)) Object.assign(d.shape, norm(d.shape));
   fitView();
@@ -630,15 +740,17 @@ stage.addEventListener('dblclick', (e) => {
 });
 
 // ---------- Größen-Regler (Schrift oder Marker-Stärke) ----------
-type SizeTarget = 'text' | 'marker' | 'pen' | 'stamp' | 'arrow' | null;
+type SizeTarget = 'text' | 'marker' | 'pen' | 'stamp' | 'arrow' | 'magnifier' | 'lens' | null;
+/** Zoom-Regler arbeiten in Prozent (125–400), damit der Regler ganzzahlig bleibt. */
+const isZoom = (t: SizeTarget): t is 'magnifier' | 'lens' => t === 'magnifier' || t === 'lens';
 
 function sizeTarget(): SizeTarget {
   if (state.textInput) return 'text';
   const s = state.selected;
-  if (s && (s.type === 'text' || s.type === 'marker' || s.type === 'pen' || s.type === 'stamp')) return s.type;
+  if (s && (s.type === 'text' || s.type === 'marker' || s.type === 'pen' || s.type === 'stamp' || s.type === 'magnifier' || s.type === 'lens')) return s.type;
   if (s?.type === 'arrow') return (s.style ?? 'taper') === 'clean' ? 'arrow' : null;
-  if (state.tool === 'text' || state.tool === 'marker' || state.tool === 'pen' || state.tool === 'stamp') return state.tool;
-  if (state.tool === 'arrow') return arrowStyle === 'clean' ? 'arrow' : null;
+  if (!s && (state.tool === 'text' || state.tool === 'marker' || state.tool === 'pen' || state.tool === 'stamp' || state.tool === 'magnifier' || state.tool === 'lens')) return state.tool;
+  if (!s && state.tool === 'arrow') return toolStyles.arrow === 'clean' ? 'arrow' : null;
   return null;
 }
 function currentSize(): number {
@@ -648,13 +760,24 @@ function currentSize(): number {
   if (target === 'pen') return s?.type === 'pen' ? s.width : penWidth;
   if (target === 'stamp') return s?.type === 'stamp' ? s.size : stampSize;
   if (target === 'arrow') return s?.type === 'arrow' ? (s.width ?? arrowWidth) : arrowWidth;
+  if (target === 'magnifier') return Math.round((s?.type === 'magnifier' ? s.zoom : magnifierZoom) * 100);
+  if (target === 'lens') return Math.round((s?.type === 'lens' ? s.R / s.r : lensZoom) * 100);
   return s?.type === 'marker' ? s.width : markerWidth;
 }
 function setSize(v: number, undoable = true): void {
   const target = sizeTarget();
   if (!target) return;
   const s = state.selected;
-  if (target === 'marker') {
+  if (isZoom(target)) {
+    const zoom = Math.max(1.25, Math.min(4, Math.round(v / 25) * 0.25)); // Schritte von 0,25
+    if (target === 'magnifier') {
+      magnifierZoom = zoom;
+      if (s?.type === 'magnifier') { if (undoable) snapshot(); s.zoom = zoom; }
+    } else {
+      lensZoom = zoom;
+      if (s?.type === 'lens') { if (undoable) snapshot(); s.r = s.R / zoom; } // Linse bleibt, Quelle passt sich an
+    }
+  } else if (target === 'marker') {
     markerWidth = Math.max(4, Math.min(80, Math.round(v)));
     if (s?.type === 'marker') { if (undoable) snapshot(); s.width = markerWidth; }
   } else if (target === 'arrow') {
@@ -678,6 +801,7 @@ function setSize(v: number, undoable = true): void {
       s.size = textSize;
     }
   }
+  savePrefs();
   syncToolbar();
   render();
 }
@@ -755,11 +879,118 @@ STAMP_KINDS.forEach((kind) => {
   b.textContent = STAMP_SYMBOLS[kind];
   stampKinds.append(b);
 });
-const arrowStyles = $('arrow-styles');
-function setArrowStyle(style: ArrowStyle): void {
-  arrowStyle = style;
+// ---------- Stil-Umschalter (pro Werkzeug) ----------
+const styleSwitch = $('styles');
+/** Kleine Vorschau je Stil (Icon oder Buchstabe) und Tooltip. */
+const STYLE_UI: Record<string, { html: string; tip: I18nKey }> = {
+  'arrow:clean': { html: '<svg class="ico"><use href="#i-arrow"/></svg>', tip: 'styleClean' },
+  'arrow:taper': { html: '<svg class="ico"><use href="#i-arrow-taper"/></svg>', tip: 'styleTaper' },
+  'text:clean': { html: '<span class="ts-clean">A</span>', tip: 'styleClean' },
+  'text:outline': { html: '<span class="ts-outline">A</span>', tip: 'styleOutline' },
+  'rect:clean': { html: '<span class="sw-rect"></span>', tip: 'styleClean' },
+  'rect:outline': { html: '<span class="sw-rect outline"></span>', tip: 'styleOutline' },
+  'pen:clean': { html: '<span class="sw-line"></span>', tip: 'styleClean' },
+  'pen:outline': { html: '<span class="sw-line outline"></span>', tip: 'styleOutline' },
+  'pixel:pixelate': { html: '<svg class="ico"><use href="#i-blur"/></svg>', tip: 'stylePixelate' },
+  'pixel:blur': { html: '<span class="sw-blur"></span>', tip: 'styleBlur' },
+};
+
+/** Für welches Werkzeug gilt der Umschalter gerade? Ausgewählte Form vor Werkzeug. */
+function styleTarget(): StyledTool | null {
+  if (state.textInput) return 'text';
   const s = state.selected;
-  if (s?.type === 'arrow') { snapshot(); s.style = style; s.width ??= arrowWidth; }
+  if (s) return isStyled(s.type) ? s.type : null;
+  return isStyled(state.tool) ? state.tool : null;
+}
+function currentStyle(tool: StyledTool): string {
+  const s = state.selected;
+  if (tool === 'text' && state.textInput) return state.textInput.shape.style ?? 'clean';
+  if (s && s.type === tool && 'style' in s && s.style) return s.style;
+  if (s && s.type === tool) return tool === 'arrow' ? 'taper' : STYLES[tool][0]; // ältere Formen ohne Stil
+  return toolStyles[tool];
+}
+let builtFor: StyledTool | null = null;
+function syncStyleSwitch(): void {
+  const tool = styleTarget();
+  styleSwitch.hidden = !tool;
+  if (!tool) return;
+  if (builtFor !== tool) {
+    builtFor = tool;
+    styleSwitch.replaceChildren(...STYLES[tool].map((id) => {
+      const b = document.createElement('button');
+      const ui = STYLE_UI[`${tool}:${id}`]!;
+      b.dataset.style = id;
+      b.dataset.i18nTip = ui.tip;
+      b.dataset.tip = t(ui.tip);
+      b.innerHTML = ui.html;
+      return b;
+    }));
+  }
+  const active = currentStyle(tool);
+  styleSwitch.querySelectorAll<HTMLElement>('[data-style]').forEach((b) => b.classList.toggle('active', b.dataset.style === active));
+}
+function setStyle(style: string): void {
+  const tool = styleTarget();
+  if (!tool || !(STYLES[tool] as readonly string[]).includes(style)) return;
+  (toolStyles as Record<StyledTool, string>)[tool] = style;
+  const ti = state.textInput;
+  const s = state.selected;
+  if (ti) {
+    ti.shape.style = style as NonNullable<TextShape['style']>;
+    ti.el.classList.toggle('outline', style === 'outline');
+  } else if (s && s.type === tool) {
+    snapshot();
+    (s as { style?: string }).style = style;
+    if (s.type === 'arrow') s.width ??= arrowWidth;
+  }
+  savePrefs();
+  syncToolbar();
+  render();
+}
+
+const alignSwitch = $('text-align');
+/**
+ * WebKit zeichnet den Cursor nach Positions-/Ausrichtungswechsel erst beim nächsten Blinken neu (~1 s).
+ * Kurz Fokus weg und zurück (Auswahl bleibt) erzwingt das sofort.
+ */
+function refreshCaret(el: HTMLTextAreaElement): void {
+  const { selectionStart, selectionEnd, selectionDirection } = el;
+  el.blur();
+  el.focus();
+  el.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? 'none');
+}
+const anchorY = (box: { y: number; h: number }, v: TextVAlign) => (v === 'top' ? box.y : v === 'bottom' ? box.y + box.h : box.y + box.h / 2);
+function setTextVAlign(valign: TextVAlign): void {
+  textVAlign = valign;
+  const ti = state.textInput;
+  const s = state.selected;
+  if (ti) { ti.shape.valign = valign; if (!ti.shape.align) ti.shape.align = textAlign; ti.fit(); refreshCaret(ti.el); }
+  else if (s?.type === 'text') {
+    snapshot();
+    const box = textBox(s);
+    // ältere Texte ohne Ausrichtung bekommen einen Anker; Position bleibt
+    if (!s.align) { s.align = 'left'; s.x = box.x; }
+    s.valign = valign;
+    s.y = anchorY(box, valign);
+  }
+  savePrefs();
+  syncToolbar();
+  render();
+}
+function setTextAlign(align: TextAlign): void {
+  textAlign = align;
+  const ti = state.textInput;
+  const s = state.selected;
+  if (ti) { ti.shape.align = align; ti.fit(); refreshCaret(ti.el); }
+  else if (s?.type === 'text') {
+    snapshot();
+    // Anker so umrechnen, dass der Text an Ort und Stelle bleibt
+    const box = textBox(s);
+    s.align = align;
+    s.x = align === 'center' ? box.x + box.w / 2 : align === 'right' ? box.x + box.w : box.x;
+    s.y = anchorY(box, s.valign ?? 'middle');
+  }
+  savePrefs();
   syncToolbar();
   render();
 }
@@ -773,6 +1004,7 @@ function setStampKind(kind: StampKind): void {
     s.color = stampColor(kind, state.color);
     if (kind === 'number' && !s.n) s.n = nextStepNumber();
   }
+  savePrefs();
   syncToolbar();
   render();
 }
@@ -786,8 +1018,10 @@ const onControlsClick = (e: MouseEvent): void => {
   const b = (e.target as Element).closest<HTMLButtonElement>('button');
   if (!b) return;
   hideTip();
-  const { tool, color, bg, kind, arrow } = b.dataset;
-  if (arrow === 'clean' || arrow === 'taper') { setArrowStyle(arrow); return; }
+  const { tool, color, bg, kind, style, align } = b.dataset;
+  if (style) { setStyle(style); return; }
+  if (align === 'left' || align === 'center' || align === 'right') { setTextAlign(align); return; }
+  if (align === 'top' || align === 'middle' || align === 'bottom') { setTextVAlign(align); return; }
   if (isTool(tool)) setTool(tool);
   else if (color) setColor(color);
   else if (isBackground(bg)) setBg(bg); // Menü bleibt offen zum Ausprobieren
@@ -833,22 +1067,30 @@ function syncToolbar(): void {
   if (state.bg.startsWith('blur')) chip.style.backgroundImage = `url(${blurredThumb()})`;
   const sel = state.selected;
   stampKinds.hidden = !(state.tool === 'stamp' || sel?.type === 'stamp');
-  arrowStyles.hidden = !(state.tool === 'arrow' || sel?.type === 'arrow');
-  const activeArrow = sel?.type === 'arrow' ? (sel.style ?? 'taper') : arrowStyle;
-  arrowStyles.querySelectorAll<HTMLElement>('[data-arrow]').forEach((b) => b.classList.toggle('active', b.dataset.arrow === activeArrow));
+  syncStyleSwitch();
   const activeKind = sel?.type === 'stamp' ? sel.kind : stampKind;
   stampKinds.querySelectorAll<HTMLElement>('[data-kind]').forEach((b) => b.classList.toggle('active', b.dataset.kind === activeKind));
   colorsEl.style.color = state.color;
   const target = sizeTarget();
   widthWrap.hidden = !target;
-  contextBar.hidden = !target && stampKinds.hidden && arrowStyles.hidden;
+  const textActive = state.textInput !== null || sel?.type === 'text' || (!sel && state.tool === 'text');
+  alignSwitch.hidden = !textActive;
+  const activeAlign = state.textInput?.shape.align ?? (sel?.type === 'text' ? sel.align ?? 'left' : textAlign);
+  const activeVAlign = state.textInput?.shape.valign ?? (sel?.type === 'text' ? sel.valign ?? (sel.align ? 'middle' : 'top') : textVAlign);
+  alignSwitch.querySelectorAll<HTMLElement>('[data-align]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.align === activeAlign || b.dataset.align === activeVAlign));
+  contextBar.hidden = !target && stampKinds.hidden && styleSwitch.hidden && alignSwitch.hidden;
   if (target) {
-    sizeLabel.textContent = t(target === 'text' ? 'fontSize' : target === 'stamp' ? 'size' : 'width');
-    const [min, max] = target === 'text' ? [10, 160] : target === 'pen' ? [1, 24] : target === 'stamp' ? [10, 48] : target === 'arrow' ? [2, 20] : [4, 80];
+    sizeLabel.textContent = t(target === 'text' ? 'fontSize' : target === 'stamp' ? 'size' : isZoom(target) ? 'zoom' : 'width');
+    const [min, max] = target === 'text' ? [10, 160] : target === 'pen' ? [1, 24] : target === 'stamp' ? [10, 48]
+      : target === 'arrow' ? [2, 20] : isZoom(target) ? [125, 400] : [4, 80];
     widthInput.min = String(min);
     widthInput.max = String(max);
+    widthInput.step = isZoom(target) ? '25' : '1';
     widthInput.value = String(currentSize());
-    $('size-value').textContent = String(Math.round(currentSize()));
+    $('size-value').textContent = isZoom(target)
+      ? `${String(currentSize() / 100).replace('.', currentLang() === 'en' ? '.' : ',')}×`
+      : String(Math.round(currentSize()));
   }
 }
 
@@ -905,15 +1147,13 @@ window.addEventListener('keydown', (e) => {
   if (tool) { setTool(tool); return; }
   if (k === 'g') { cycleBg(); return; }
   if (e.key === '[' || e.key === ']') {
-    const step = sizeTarget() === 'pen' || sizeTarget() === 'arrow' ? 1 : sizeTarget() === 'stamp' ? 2 : 4;
+    const st = sizeTarget();
+    const step = isZoom(st) ? 25 : st === 'pen' || st === 'arrow' ? 1 : st === 'stamp' ? 2 : 4;
     setSize(currentSize() + (e.key === ']' ? step : -step));
     return;
   }
-  const m = state.selected;
-  if (m?.type === 'magnifier' && ['+', '=', '-'].includes(e.key)) {
-    snapshot();
-    m.zoom = Math.max(1.25, Math.min(4, m.zoom + (e.key === '-' ? -0.25 : 0.25)));
-    render();
+  if (isZoom(sizeTarget()) && ['+', '=', '-'].includes(e.key)) {
+    setSize(currentSize() + (e.key === '-' ? -25 : 25));
     return;
   }
   const n = Number.parseInt(e.key, 10);
@@ -924,6 +1164,10 @@ window.addEventListener('keydown', (e) => {
 // ---------- Selbsttest ----------
 /** Nur mit `SNAPR_SELFTEST`: legt alle Markierungsarten an, wartet, exportiert und protokolliert. */
 async function selfTest(dir: string): Promise<void> {
+  prefsFrozen = true;
+  Object.assign(toolStyles, { arrow: 'clean', text: 'clean', rect: 'clean', pen: 'clean', pixel: 'pixelate' });
+  textAlign = 'center';
+  textVAlign = 'middle';
   const sel = state.sel;
   if (!sel) { log('selftest: kein Bild'); return; }
   const cx = sel.w / 2, cy = sel.h / 2;
@@ -931,14 +1175,20 @@ async function selfTest(dir: string): Promise<void> {
   state.shapes.push(
     { type: 'arrow', x1: 60, y1: sel.h - 60, x2: cx - 40, y2: cy + 30, color: COLORS[0] },
     { type: 'arrow', x1: 40, y1: 470, x2: 250, y2: 450, cx: 140, cy: 360, color: COLORS[4] },
-    { type: 'rect', x: 30, y: 30, w: 170, h: 90, color: COLORS[4] },
+    { type: 'rect', x: 30, y: 30, w: 170, h: 90, color: COLORS[4], style: 'outline' },
     { type: 'text', x: 230, y: 36, text: 'Snapr Selbsttest', color: COLORS[1], size: 28 },
+    { type: 'text', x: 470, y: 400, text: 'Skitch-Stil', color: COLORS[0], size: 30, style: 'outline' },
+    { type: 'text', x: 160, y: 232, text: 'Mitte\nzentriert um den Anker', color: COLORS[4], size: 22, align: 'center' },
+    { type: 'stamp', x: 160, y: 232, tx: 160, ty: 232, kind: 'number', n: 9, color: COLORS[5], size: 3 },
+    { type: 'text', x: 700, y: 490, text: 'unten\nausgerichtet', color: COLORS[2], size: 20, align: 'center', valign: 'bottom' },
+    { type: 'stamp', x: 700, y: 490, tx: 700, ty: 490, kind: 'number', n: 9, color: COLORS[5], size: 3 },
     { type: 'pen', pts: wave, color: COLORS[3], width: 6 },
     { type: 'marker', pts: [{ x: 40, y: 160 }, { x: 220, y: 165 }], color: '#000000', width: 22 },
     { type: 'highlight', x: 230, y: 80, w: 220, h: 32, color: COLORS[2] },
     { type: 'pixel', x: sel.w - 220, y: 30, w: 180, h: 110, color: COLORS[0] },
     { type: 'magnifier', x: cx + 160, y: cy + 40, rx: 100, ry: 50, zoom: 2 },
     { type: 'lens', sx: 140, sy: sel.h - 160, r: 30, lx: sel.w - 130, ly: sel.h - 130, R: 70 },
+    { type: 'lens', sx: 6, sy: 120, r: 26, lx: 110, ly: 60, R: 52 }, // Quelle ragt über den Rand
     { type: 'spotlight', x: 560, y: 120, w: 200, h: 120, color: COLORS[0] },
     { type: 'spotlight', x: 680, y: 60, w: 90, h: 120, color: COLORS[0] }, // überlappend: Vereinigung
     { type: 'stamp', x: 600, y: 140, tx: 600, ty: 140, kind: 'number', n: 1, color: COLORS[0], size: 16 },
@@ -969,12 +1219,53 @@ async function selfTest(dir: string): Promise<void> {
   await invoke('selftest_write', png, { headers: { path: encodeURIComponent(`${dir}/selftest-export.png`) } });
   log(`selftest: ${state.shapes.length} Formen, Export ${png.length} Bytes, Zoom ${view.z.toFixed(2)}`);
   await saveImage('quick'); // Speicherordner/Format/1×/Vorlage aus den Selbsttest-Einstellungen
+  setTool('text');
+  setStyle('outline');
+  setTool('arrow');
+  setStyle('taper');
+  log(`selftest prefs (nicht gespeichert): ${JSON.stringify(toolStyles)}`);
+  setStyle('clean'); // Vorgaben wieder auf Standard
+  setTool('text');
+  setStyle('clean');
   setTool('marker'); // ungünstigster Fall für die Leiste: Größen-Regler sichtbar
   void invoke('selftest_min_size');
   await new Promise((r) => setTimeout(r, 800));
   openSettings();
+  await new Promise((r) => setTimeout(r, 400));
+  settingsDlg.querySelector('[data-token="W"]')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  // Text-Eingabe: ohne Rahmen, um den Klickpunkt zentriert
+  await new Promise((r) => setTimeout(r, 2500));
+  settingsDlg.close();
+  setTool('text');
+  openTextInput({ x: 400, y: 120 });
+  if (state.textInput) {
+    state.textInput.el.value = 'Zentriert getippt\nzweite Zeile';
+    state.textInput.fit();
+  }
 }
 void listen<string>('selftest', (e) => void selfTest(e.payload));
+
+/** Demo für den README-Screenshot (nur mit `SNAPR_DEMO`). */
+async function demo(): Promise<void> {
+  prefsFrozen = true;
+  const sel = state.sel;
+  if (!sel) return;
+  const c = env.shot.getContext('2d')!;
+  c.setTransform(env.S, 0, 0, env.S, 0, 0);
+  paintDemoUI(c);
+  base.src = env.shot.toDataURL('image/png');
+  await base.decode();
+  state.shapes = demoShapes();
+  state.pad = 56;
+  setBg('grad-2');
+  setTool('magnifier'); // kein Kontext-Balken im Bild
+  state.selected = null;
+  await invoke('grow_window', { w: 1060, h: 720 });
+  fitView();
+  await invoke('show_editor'); // aktives Fenster (farbige Ampelknöpfe)
+  log('demo bereit');
+}
+void listen('demo', () => void demo());
 
 syncToolbar();
 void i18nReady.then(syncToolbar);

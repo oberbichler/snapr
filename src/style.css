@@ -222,8 +222,8 @@ body.editor { background: var(--bg); display: flex; flex-direction: column; }
 #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
 .text-input {
-  position: fixed; margin: 0; padding: 0; min-width: 40px; resize: none; overflow: hidden;
-  background: transparent; border: 1px dashed var(--accent); border-radius: 3px; outline: none;
+  position: fixed; margin: 0; padding: 0; min-width: 24px; resize: none; overflow: hidden;
+  background: transparent; border: 0; outline: none; caret-color: var(--accent);
   font-family: var(--font); font-weight: 700; line-height: 1.2; white-space: pre;
   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
 }
@@ -302,6 +302,7 @@ body.no-image .tools, body.no-image .colors, body.no-image .menu-wrap, body.no-i
 
 /* Fokus im Akzent statt Systemblau */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.text-input:focus, .text-input:focus-visible { outline: none; box-shadow: none; } /* Text tippen: kein Rahmen */
 
 /* ---------- Layout: Palette links, Arbeitsfläche rechts ---------- */
 #toolbar > * { flex-shrink: 0; }
@@ -339,3 +340,40 @@ body.no-image .tools, body.no-image .colors, body.no-image .menu-wrap, body.no-i
 .switch input:checked + .track { background: var(--accent); box-shadow: none; }
 .switch input:checked + .track::after { transform: translateX(14px); }
 .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Text-Stile in der Kontextleiste: Vorschau des Stils am Buchstaben */
+.kinds .ts-clean, .kinds .ts-outline { font-size: 15px; }
+.kinds .ts-clean { color: var(--accent-ink); text-shadow: 0 0 4px rgba(255, 255, 255, .9); font-weight: 800; }
+.kinds .ts-outline { color: var(--accent-ink); -webkit-text-stroke: 3px #fff; paint-order: stroke fill; font-weight: 900; }
+/* Eingabefeld im Skitch-Stil */
+.text-input.outline { text-shadow: none; -webkit-text-stroke: 5px #fff; paint-order: stroke fill; }
+
+/* Stil-Vorschauen */
+.kinds .sw-rect { display: block; width: 14px; height: 11px; border: 2.5px solid currentColor; border-radius: 3px; }
+.kinds .sw-rect.outline { box-shadow: 0 0 0 2px #fff, 0 1px 3px 2px rgba(0,0,0,.35); }
+.kinds .sw-line { display: block; width: 16px; height: 3px; border-radius: 2px; background: currentColor; transform: rotate(-25deg); }
+.kinds .sw-line.outline { box-shadow: 0 0 0 2px #fff, 0 1px 3px 2px rgba(0,0,0,.35); }
+.kinds .sw-blur { display: block; width: 16px; height: 16px; border-radius: 4px; background: currentColor; filter: blur(2.5px); opacity: .8; }
+#styles button { color: var(--text-2); }
+#styles button.active { color: var(--accent-ink); }
+
+/* Tooltip der Platzhalter (im Dialog) */
+#settings form { position: relative; }
+.token-tip {
+  position: absolute; z-index: 10; max-width: 260px; padding: 10px 12px; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 6px;
+  background: rgba(28, 28, 30, .96); color: #f5f5f7; font-size: 12px; line-height: 1.35;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35); pointer-events: none;
+  opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s;
+}
+.token-tip.show { opacity: 1; transform: none; }
+.token-tip .tt-head { display: flex; align-items: center; gap: 8px; }
+.token-tip code {
+  padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: #ff8ab3;
+  font: 600 12px ui-monospace, monospace;
+}
+.token-tip strong { font-weight: 650; }
+.token-tip .tt-example { color: #c7c7cc; }
+.token-tip .tt-example b { color: #fff; font-weight: 600; }
+.token-tip .tt-hint { color: #8e8e93; font-size: 11px; }
+.kinds .kinds-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--popover-border); }

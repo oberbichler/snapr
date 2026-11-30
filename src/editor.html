@@ -27,6 +27,12 @@
       <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M12 3.5a7 7 0 0 1 4.95 11.95L12 20.5l-4.95-5.05A7 7 0 0 1 12 3.5z"/><path d="M11 8.2h1.5v5.3"/></symbol>
       <symbol id="i-spot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke-dasharray="2.5 2.5"/><rect x="7.5" y="8.5" width="9" height="7" rx="1.5" fill="currentColor" fill-opacity=".25"/></symbol>
       <symbol id="i-arrow-taper" viewBox="0 0 24 24"><path d="M4.5 19.5 14 10l-1.6-2.2 7.1-3.3-3.3 7.1L14 10" fill="currentColor"/></symbol>
+      <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></symbol>
+      <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></symbol>
+      <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
+      <symbol id="i-valign-top" viewBox="0 0 24 24"><path d="M4 4h16"/><rect x="8" y="7" width="8" height="10" rx="1.5"/></symbol>
+      <symbol id="i-valign-middle" viewBox="0 0 24 24"><path d="M4 12h4M16 12h4"/><rect x="8" y="7" width="8" height="10" rx="1.5"/></symbol>
+      <symbol id="i-valign-bottom" viewBox="0 0 24 24"><path d="M4 20h16"/><rect x="8" y="7" width="8" height="10" rx="1.5"/></symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     </defs>
@@ -76,9 +82,15 @@
       <!-- Kontext-Optionen des aktiven Werkzeugs, schwebend über der Arbeitsfläche -->
       <div id="context" hidden>
         <div class="group kinds" id="stamp-kinds" hidden></div>
-        <div class="group kinds" id="arrow-styles" hidden>
-          <button data-arrow="clean" data-i18n-tip="arrowClean"><svg class="ico"><use href="#i-arrow"/></svg></button>
-          <button data-arrow="taper" data-i18n-tip="arrowTaper"><svg class="ico"><use href="#i-arrow-taper"/></svg></button>
+        <div class="group kinds" id="styles" hidden></div>
+        <div class="group kinds" id="text-align" hidden>
+          <button data-align="left" data-i18n-tip="alignLeft"><svg class="ico"><use href="#i-align-left"/></svg></button>
+          <button data-align="center" data-i18n-tip="alignCenter"><svg class="ico"><use href="#i-align-center"/></svg></button>
+          <button data-align="right" data-i18n-tip="alignRight"><svg class="ico"><use href="#i-align-right"/></svg></button>
+          <span class="kinds-sep"></span>
+          <button data-align="top" data-i18n-tip="alignTop"><svg class="ico"><use href="#i-valign-top"/></svg></button>
+          <button data-align="middle" data-i18n-tip="alignMiddle"><svg class="ico"><use href="#i-valign-middle"/></svg></button>
+          <button data-align="bottom" data-i18n-tip="alignBottom"><svg class="ico"><use href="#i-valign-bottom"/></svg></button>
         </div>
         <div class="group size" id="width-wrap" hidden>
           <span id="size-label"></span>
@@ -130,6 +142,7 @@
         <input id="template" type="text" spellcheck="false" autocomplete="off">
         <div class="example"><span data-i18n="example"></span> <b id="tpl-example"></b></div>
         <div class="tokens" id="tokens"></div>
+        <div class="token-tip" id="token-tip" role="tooltip" hidden></div>
       </div>
       <div class="actions"><button class="btn btn-primary" value="ok" data-i18n="done" autofocus></button></div>
     </form>
